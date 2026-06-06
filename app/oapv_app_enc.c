@@ -37,7 +37,7 @@
 #define MAX_BS_BUF   (128 * 1024 * 1024)
 #define MAX_NUM_FRMS (1)           // supports only 1-frame in an access unit
 #define FRM_IDX      (0)           // supports only 1-frame in an access unit
-#define MAX_NUM_CC   (OAPV_MAX_CC) // Max number of color componets (upto 4:4:4:4)
+#define MAX_NUM_CC   (OAPV_MAX_CC) // Max number of color components (upto 4:4:4:4)
 
 typedef enum _STATES {
     STATE_ENCODING,
@@ -117,7 +117,7 @@ static const args_opt_t enc_args_opts[] = {
         "      - 422-LQ: YCbCr422 low quality\n"
         "      - 422-SQ: YCbCr422 standard quality\n"
         "      - 422-HQ: YCbCr422 high quality\n"
-        "      - 444-HQ: YCbCr444 high quality\n"
+        "      - 444-UQ: YCbCr444 ultra quality\n"
         "      Note: 'family' and 'bitrate' value cannot be set together.\n"
         "            The family and profile arguments should be set with the same\n"
         "            color space, if they coexists."
@@ -144,7 +144,8 @@ static const args_opt_t enc_args_opts[] = {
     },
     {
         ARGS_NO_KEY,  "band", ARGS_VAL_TYPE_STRING, 0, NULL,
-        "band setting (0, 1, 2, 3)"
+        "band setting (0, 1, 2, 3)\n"
+        "      - 'auto' means that the value is internally determined"
     },
     {
         ARGS_NO_KEY,  "max-au", ARGS_VAL_TYPE_INTEGER, 0, NULL,
@@ -197,8 +198,90 @@ static const args_opt_t enc_args_opts[] = {
         "custom quantization matrix for component 3 \"q1 q2 ... q63 q64\""
     },
     {
+        ARGS_NO_KEY,  "color-primaries", ARGS_VAL_TYPE_INTEGER, 0, NULL,
+        "ColourPrimaries value defined in ITU-T H.273\n"
+        "      - 1: bt709\n"
+        "      - 2: unspecified\n"
+        "      - 3: reserved\n"
+        "      - 4: bt470m\n"
+        "      - 5: bt470bg\n"
+        "      - 6: smpte170m\n"
+        "      - 7: smpte240m\n"
+        "      - 8: film\n"
+        "      - 9: bt2020\n"
+        "      - 10: smpte4280\n"
+        "      - 11: smpte4311\n"
+        "      - 12: smpte4322\n"
+        "      Note: This value should be set along with all other color aspects.\n"
+        "            i.e. 'color-primaries', 'color-transfer', 'color-matrix', \n"
+        "            and 'color-range' should all be set."
+    },
+    {
+        ARGS_NO_KEY,  "color-transfer", ARGS_VAL_TYPE_INTEGER, 0, NULL,
+        "TransferCharacteristics value defined in ITU-T H.273\n"
+        "      - 1: bt709\n"
+        "      - 2: unspecified\n"
+        "      - 4: bt470m\n"
+        "      - 5: bt470bg\n"
+        "      - 6: smpte170m\n"
+        "      - 7: smpte240m\n"
+        "      - 8: linear\n"
+        "      - 9: log100\n"
+        "      - 10: log316\n"
+        "      - 11: iec61966-2-4\n"
+        "      - 12: bt1361e\n"
+        "      - 13: iec61966-2-1\n"
+        "      - 14: bt2020-10\n"
+        "      - 15: bt2020-12\n"
+        "      - 16: smpte2084\n"
+        "      - 17: smpte428\n"
+        "      - 18: hybrid log-gamma (HLG), arib-std-b67\n"
+        "      Note: This value should be set along with all other color aspects.\n"
+        "            i.e. 'color-primaries', 'color-transfer', 'color-matrix', \n"
+        "            and 'color-range' should all be set."
+
+    },
+    {
+        ARGS_NO_KEY,  "color-matrix", ARGS_VAL_TYPE_INTEGER, 0, NULL,
+        "MatrixCoefficients value defined in ITU-T H.273\n"
+        "      - 0: gbr\n"
+        "      - 1: bt709\n"
+        "      - 2: unspecified\n"
+        "      - 4: fcc\n"
+        "      - 5: bt470bg\n"
+        "      - 6: smpte170m\n"
+        "      - 7: smpte240m\n"
+        "      - 8: ycgco\n"
+        "      - 9: bt2020nc\n"
+        "      - 10: bt2020c\n"
+        "      - 11: smpte2085\n"
+        "      - 12: chroma-derived-nc\n"
+        "      - 13: chroma-derived-c\n"
+        "      - 14: ictcp\n"
+        "      Note: This value should be set along with all other color aspects.\n"
+        "            i.e. 'color-primaries', 'color-transfer', 'color-matrix', \n"
+        "            and 'color-range' should all be set."
+    },
+    {
+        ARGS_NO_KEY,  "color-range", ARGS_VAL_TYPE_INTEGER, 0, NULL,
+        "Color range\n"
+        "      - 0: limited color range ('tv' color range) \n"
+        "      - 1: full color range ('pc' color range)\n"
+        "      Note: This value should be set along with all other color aspects.\n"
+        "            i.e. 'color-primaries', 'color-transfer', 'color-matrix', \n"
+        "            and 'color-range' should all be set."
+    },
+    {
         ARGS_NO_KEY,  "hash", ARGS_VAL_TYPE_NONE, 0, NULL,
         "embed frame hash value for conformance checking in decoding"
+    },
+    {
+        ARGS_NO_KEY,  "master-display", ARGS_VAL_TYPE_STRING, 0, NULL,
+        "mastering display color volume metadata"
+    },
+    {
+        ARGS_NO_KEY,  "max-cll", ARGS_VAL_TYPE_STRING, 0, NULL,
+        "content light level information metadata"
     },
     {ARGS_END_KEY, "", ARGS_VAL_TYPE_NONE, 0, NULL, ""} /* termination */
 };
@@ -243,10 +326,13 @@ typedef struct args_var {
     char           tile_w[16];
     char           tile_h[16];
 
-    char           color_primaries[16];
-    char           color_transfer[16];
-    char           color_matrix[16];
-    char           color_range[16];
+    int            color_primaries;
+    int            color_transfer;
+    int            color_matrix;
+    int            color_range;
+
+    char           master_display[512];
+    char           max_cll[64];
 
     oapve_param_t *param;
 } args_var_t;
@@ -281,7 +367,7 @@ static args_var_t *args_init_vars(args_parser_t *args, oapve_param_t *param)
     args_set_variable_by_key_long(opts, "level", vars->level);
     strcpy(vars->level, "auto"); /* default */
     args_set_variable_by_key_long(opts, "band", vars->band);
-    strcpy(vars->band, "2"); /* default */
+    strcpy(vars->band, "auto"); /* default */
 
     args_set_variable_by_key_long(opts, "width", vars->width);
     args_set_variable_by_key_long(opts, "height", vars->height);
@@ -308,6 +394,19 @@ static args_var_t *args_init_vars(args_parser_t *args, oapve_param_t *param)
     args_set_variable_by_key_long(opts, "tile-h", vars->tile_h);
 
     args_set_variable_by_key_long(opts, "preset", vars->preset);
+
+    args_set_variable_by_key_long(opts, "color-primaries", &vars->color_primaries);
+    vars->color_primaries = -1; /* unset */
+    args_set_variable_by_key_long(opts, "color-transfer", &vars->color_transfer);
+    vars->color_transfer = -1; /* unset */
+    args_set_variable_by_key_long(opts, "color-matrix", &vars->color_matrix);
+    vars->color_matrix = -1; /* unset */
+    args_set_variable_by_key_long(opts, "color-range", &vars->color_range);
+    vars->color_range = -1; /* unset */
+
+    args_set_variable_by_key_long(opts, "master-display", vars->master_display);
+    args_set_variable_by_key_long(opts, "max-cll", vars->max_cll);
+
     return vars;
 }
 
@@ -360,7 +459,7 @@ static const oapv_dict_str_int_t opts_family[] = {
     {"422-LQ",    OAPV_FAMILY_422_LQ},
     {"422-SQ",    OAPV_FAMILY_422_SQ},
     {"422-HQ",    OAPV_FAMILY_422_HQ},
-    {"444-HQ",    OAPV_FAMILY_444_HQ},
+    {"444-UQ",    OAPV_FAMILY_444_UQ},
     {"", 0} // termination
 };
 
@@ -399,7 +498,7 @@ static int check_conf(oapve_cdesc_t *cdesc, args_var_t *vars)
                 return -1;
             }
             break;
-        case OAPV_FAMILY_444_HQ:
+        case OAPV_FAMILY_444_UQ:
             if(p != OAPV_PROFILE_444_10) {
                 logerr("ERR: 'family(%s)' and 'profile(%s)' value are unmatched.\n", vars->family, vars->profile);
                 return -1;
@@ -647,14 +746,117 @@ static int update_param(args_var_t *vars, oapve_param_t *param)
     UPDATE_A_PARAM_W_KEY_VAL(param, "q-matrix-c2", vars->q_matrix_c2);
     UPDATE_A_PARAM_W_KEY_VAL(param, "q-matrix-c3", vars->q_matrix_c3);
 
-    UPDATE_A_PARAM_W_KEY_VAL(param, "color-primaries", vars->color_primaries);
-    UPDATE_A_PARAM_W_KEY_VAL(param, "color-transfer", vars->color_transfer);
-    UPDATE_A_PARAM_W_KEY_VAL(param, "color-matrix", vars->color_matrix);
-    UPDATE_A_PARAM_W_KEY_VAL(param, "color-range", vars->color_range);
+    // check color aspects
+    if(vars->color_primaries >= 0 || vars->color_transfer >= 0 ||
+        vars->color_matrix >= 0 || vars->color_range >= 0) {
+        // need to check all values are set
+        if(vars->color_primaries < 0 || vars->color_transfer < 0 ||
+            vars->color_matrix < 0 || vars->color_range < 0) {
+            logerr("ERR: 'color-primaries', 'color-transfer', 'color-matrix', and 'color-range' should all be set.\n");
+            return -1;
+        }
+        param->color_primaries = vars->color_primaries;
+        param->transfer_characteristics = vars->color_transfer;
+        param->matrix_coefficients = vars->color_matrix;
+        param->full_range_flag = vars->color_range;
+        param->color_description_present_flag = 1;
+    }
 
     UPDATE_A_PARAM_W_KEY_VAL(param, "tile-w", vars->tile_w);
     UPDATE_A_PARAM_W_KEY_VAL(param, "tile-h", vars->tile_h);
     return 0;
+}
+
+static int parse_master_display(const char* data_string, oapvm_payload_mdcv_t *mdcv)
+{
+    int assigned_fields = sscanf(data_string,
+        "G(%u,%u)B(%u,%u)R(%u,%u)WP(%u,%u)L(%lu,%lu)",
+        &mdcv->primary_chromaticity_x[1], &mdcv->primary_chromaticity_y[1], // G
+        &mdcv->primary_chromaticity_x[2], &mdcv->primary_chromaticity_y[2], // B
+        &mdcv->primary_chromaticity_x[0], &mdcv->primary_chromaticity_y[0], // R
+        &mdcv->white_point_chromaticity_x, &mdcv->white_point_chromaticity_y, // White Point
+        &mdcv->max_mastering_luminance, &mdcv->min_mastering_luminance       // Luminance
+    );
+
+    // Check if sscanf successfully assigned all expected fields (10 numerical values).
+    const int expected_fields = 10;
+    if (assigned_fields != expected_fields) {
+        logerr("Parsing error: master diplay color volume information");
+        return -1;
+    }
+    return 0; // Success
+}
+
+static int parse_max_cll(const char* data_string, oapvm_payload_cll_t *cll)
+{
+    int assigned_fields = sscanf(data_string,
+        "%u,%u",
+        &cll->max_cll, &cll->max_fall
+    );
+
+    // Check if sscanf successfully assigned all expected fields (2 numerical values).
+    const int expected_fields = 2;
+    if (assigned_fields != expected_fields) {
+        logerr("ERR: parsing error: content light level information");
+        return -1;
+    }
+    return 0; // Success
+}
+
+static int update_metadata(args_var_t *vars, oapvm_t mid)
+{
+    int ret = 0, size;
+    oapvm_payload_mdcv_t mdcv;
+    oapvm_payload_cll_t cll;
+    int is_mdcv, is_cll;
+    unsigned char payload[64];
+
+    is_mdcv = (strlen(vars->master_display) > 0)? 1: 0;
+    is_cll = (strlen(vars->max_cll) > 0)? 1: 0;
+
+    if(!is_mdcv && !is_cll) {
+        // no need to add metadata payload
+        return 0;
+    }
+
+    if(is_mdcv) {
+        if(parse_master_display(vars->master_display, &mdcv)) {
+            logerr("ERR: cannot parse master display information");
+            ret = -1;
+            goto ERR;
+        }
+        if(OAPV_FAILED(oapvm_write_mdcv(&mdcv, payload, &size))) {
+            logerr("ERR: cannot get master display information bitstream");
+            ret = -1;
+            goto ERR;
+        }
+        if(OAPV_FAILED(oapvm_set(mid, 1, OAPV_METADATA_MDCV, payload, size))) {
+            logerr("ERR: cannot set master display information to handler");
+            ret = -1;
+            goto ERR;
+        }
+    }
+
+    if(is_cll) {
+        if(parse_max_cll(vars->max_cll, &cll)) {
+            logerr("ERR: cannot parse contents light level information");
+            ret = -1;
+            goto ERR;
+        }
+        if(OAPV_FAILED(oapvm_write_cll(&cll, payload, &size))) {
+            logerr("ERR: cannot get contents light level information bitstream");
+            ret = -1;
+            goto ERR;
+        }
+        if(OAPV_FAILED(oapvm_set(mid, 1, OAPV_METADATA_CLL, payload, size))) {
+            logerr("ERR: cannot set contents light level information to handler");
+            ret = -1;
+            goto ERR;
+        }
+    }
+
+ERR:
+    return ret;
 }
 
 int main(int argc, const char **argv)
@@ -856,6 +1058,7 @@ int main(int argc, const char **argv)
     id = oapve_create(&cdesc, &ret);
     if(id == NULL) {
         logerr("ERR: cannot create OAPV encoder\n");
+        ret = -1;
         goto ERR;
     }
 
@@ -936,6 +1139,13 @@ int main(int argc, const char **argv)
             rfrms.num_frms++;
         }
         ifrms.num_frms++;
+    }
+
+    /* ready metadata if needs */
+    if(update_metadata(args_var, mid)) {
+        logerr("ERR: failed to update metadata");
+        ret = -1;
+        goto ERR;
     }
 
     /* encode pictures *******************************************************/

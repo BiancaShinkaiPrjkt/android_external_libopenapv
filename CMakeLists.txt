@@ -68,6 +68,8 @@ option(OAPV_BUILD_APPS "Build the included command line apps" ON)
 option(OAPV_BUILD_STATIC_LIB "Build oapv static library" ON)
 option(OAPV_BUILD_SHARED_LIB "Build oapv shared library" ON)
 
+option(ENABLE_COVERAGE "Enable code coverage measurement" OFF)
+
 if(OAPV_BUILD_APPS AND OAPV_APP_STATIC_BUILD AND NOT OAPV_BUILD_STATIC_LIB)
   message(FATAL_ERROR "Cannot build static apps without static lib.")
 endif()
@@ -88,6 +90,14 @@ else()
   set(ARM "TRUE")
 endif()
 
+# To build for universal architectures provide in command line: -DUNIVERSAL=TRUE
+if(NOT UNIVERSAL)
+  set(UNIVERSAL "FALSE")
+else()
+  add_definitions(-DUNIVERSAL=1)
+  set(UNIVERSAL "TRUE")
+endif()
+
 ########################################
 # Compilation flags
 ########################################
@@ -96,6 +106,9 @@ endif()
 if(MSVC)
   message("Not supported yet!")
 elseif(UNIX OR MINGW)
+    if(ENABLE_COVERAGE)
+        set(CMAKE_BUILD_TYPE "Debug")
+    endif()
     if(NOT CMAKE_BUILD_TYPE)
         set(CMAKE_BUILD_TYPE "Release")
     endif()
@@ -110,8 +123,13 @@ elseif(UNIX OR MINGW)
     endif()
 
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OPT_DBG} -${OPT_LV} -fomit-frame-pointer -pthread -std=c99")
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wno-unused-function -Wno-pointer-sign -Wno-pointer-to-int-cast")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wno-unused-function")
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -lm")
+
+    if(ENABLE_COVERAGE)
+      set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} --coverage")
+      set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --coverage")
+    endif()
 else()
     message("Unknown compiler")
 endif()
@@ -259,4 +277,112 @@ set_tests_properties(decode PROPERTIES
     FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
     PASS_REGULAR_EXPRESSION "Decoded frame count               = 125"
     RUN_SERIAL TRUE
+)
+
+# Test - decode qp_A.apv
+add_test(NAME decode_qp_A COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/qp_A.apv -v 3 --hash)
+set_tests_properties(decode_qp_A PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode qp_B.apv
+add_test(NAME decode_qp_B COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/qp_B.apv -v 3 --hash)
+set_tests_properties(decode_qp_B PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode qp_C.apv
+add_test(NAME decode_qp_C COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/qp_C.apv -v 3 --hash)
+set_tests_properties(decode_qp_C PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode qp_D.apv
+add_test(NAME decode_qp_D COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/qp_D.apv -v 3 --hash)
+set_tests_properties(decode_qp_D PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode qp_E.apv
+add_test(NAME decode_qp_E COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/qp_E.apv -v 3 --hash)
+set_tests_properties(decode_qp_E PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode syn_A.apv
+add_test(NAME decode_syn_A COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/syn_A.apv -v 3 --hash)
+set_tests_properties(decode_syn_A PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode syn_B.apv
+add_test(NAME decode_syn_B COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/syn_B.apv -v 3 --hash)
+set_tests_properties(decode_syn_B PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode tile_A.apv
+add_test(NAME decode_tile_A COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/tile_A.apv -v 3 --hash)
+set_tests_properties(decode_tile_A PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode tile_B.apv
+add_test(NAME decode_tile_B COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/tile_B.apv -v 3 --hash)
+set_tests_properties(decode_tile_B PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode tile_C.apv
+add_test(NAME decode_tile_C COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/tile_C.apv -v 3 --hash)
+set_tests_properties(decode_tile_C PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode tile_D.apv
+add_test(NAME decode_tile_D COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/tile_D.apv -v 3 --hash)
+set_tests_properties(decode_tile_D PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
+)
+
+# Test - decode tile_E.apv
+add_test(NAME decode_tile_E COMMAND ${CMAKE_CURRENT_BINARY_DIR}/bin/oapv_app_dec -i ${CMAKE_CURRENT_SOURCE_DIR}/test/bitstream/tile_E.apv -v 3 --hash)
+set_tests_properties(decode_tile_E PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "Decoded frame count               = 0"
+    PASS_REGULAR_EXPRESSION "Decoded frame count               = 3"
+    PASS_REGULAR_EXPRESSION ".*hash:match.*"
 )

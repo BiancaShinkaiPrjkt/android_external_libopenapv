@@ -167,7 +167,7 @@ static void imgb_to_blk_16(void *src, int blk_w, int blk_h, int s_src, int offse
 static void imgb_to_blk_p21x_y(void *src, int blk_w, int blk_h, int s_src, int offset_src, int s_dst, void *dst, int bd)
 {
     const int mid_val = (1 << (bd - 1));
-    u16      *s = (s16 *)src;
+    u16      *s = (u16 *)src;
     s16      *d = (s16 *)dst;
     int       shift_pic_bits = 16 - bd;
 
@@ -797,7 +797,7 @@ static int enc_tile_comp(oapv_bs_t *bs, oapve_tile_t *tile, oapve_ctx_t *ctx, oa
                     ctx->fn_enc_blk(ctx, core, OAPV_LOG2_BLK_W, OAPV_LOG2_BLK_H, c);
                     oapve_vlc_dc_coef(bs, core->dc_diff, &core->kparam_dc[c]);
                     oapve_vlc_ac_coef(bs, core->coef, &core->kparam_ac[c]);
-                    DUMP_COEF(core->coef, OAPV_BLK_D, blk_x, blk_y, c);
+                    DUMP_COEF(core->dc_diff, core->coef + 1, OAPV_BLK_D - 1, blk_x, blk_y, c);
 
                     if(rec != NULL) {
                         r16 = (s16 *)((u8 *)rec + blk_y * s_rec) + blk_x;
@@ -813,10 +813,11 @@ static int enc_tile_comp(oapv_bs_t *bs, oapve_tile_t *tile, oapve_ctx_t *ctx, oa
         oapv_bsw_write1(bs, 0);
     }
 
-    /* de-init BSW */
-    oapv_bsw_deinit(bs);
+    int enc_bytes = (u8*)oapv_bsw_sink(bs) - bs_cur;
+    oapv_assert(enc_bytes > 0);
 
-    return (int)(bs->cur - bs_cur);
+    oapv_bsw_deinit(bs);
+    return enc_bytes;
 }
 
 static int enc_tile(oapve_ctx_t *ctx, oapve_core_t *core, oapve_tile_t *tile)
@@ -853,7 +854,7 @@ static int enc_tile(oapve_ctx_t *ctx, oapve_core_t *core, oapve_tile_t *tile)
             core->dq_shift[c] = ctx->bit_depth - 2 - (core->qp[c] / 6);
 
             int cnt = 0;
-            int dq_scale = oapv_tbl_dq_scale[core->qp[c] % 6];
+            u8 dq_scale = oapv_tbl_dq_scale[core->qp[c] % 6];
             for(int y = 0; y < OAPV_BLK_H; y++) {
                 for(int x = 0; x < OAPV_BLK_W; x++) {
                     core->q_mat_dec[c][cnt++] = dq_scale * ctx->fh.q_matrix[c][y][x];
@@ -906,15 +907,15 @@ static int enc_tile(oapve_ctx_t *ctx, oapve_core_t *core, oapve_tile_t *tile)
         tile->th.tile_data_size[c] = enc_tile_comp(&bs, tile, ctx, core, c, s_org, org, s_rec, rec);
     }
 
-    u32 bs_size = (int)(bs.cur - bs.beg);
-    if(bs_size > tile->bs_buf_max) {
+    u32 remained_bs_size = (int)((u8*)oapv_bsw_sink(&bs) - bs.beg);
+    if(remained_bs_size > tile->bs_buf_max) {
         return OAPV_ERR_OUT_OF_BS_BUF;
     }
-    tile->bs_size = bs_size;
+    tile->bs_size = remained_bs_size;
 
     oapv_bs_t bs_th;
     oapv_bsw_init(&bs_th, tile->bs_buf, tile->bs_size, NULL);
-    tile->tile_size = bs_size - OAPV_TILE_SIZE_LEN;
+    tile->tile_size = remained_bs_size - OAPV_TILE_SIZE_LEN;
 
     DUMP_SAVE(1);
     DUMP_LOAD(0);
@@ -1124,8 +1125,7 @@ static int enc_frame(oapve_ctx_t *ctx, oapv_bs_t *bs)
     oapve_set_frame_header(ctx, &ctx->fh);
     oapve_vlc_frame_header(bs, ctx, &ctx->fh);
 
-    /* de-init BSW */
-    oapv_bsw_deinit(bs);
+    u8 *bs_tile_pos = oapv_bsw_sink(bs);
 
     /* rc init */
     u64 cost_sum = 0;
@@ -1171,16 +1171,16 @@ static int enc_frame(oapve_ctx_t *ctx, oapv_bs_t *bs)
     /****************************************************/
 
     for(int i = 0; i < ctx->num_tiles; i++) {
-        oapv_mcpy(bs->cur, ctx->tile[i].bs_buf, ctx->tile[i].bs_size);
-        bs->cur = bs->cur + ctx->tile[i].bs_size;
+        oapv_mcpy(bs_tile_pos, ctx->tile[i].bs_buf, ctx->tile[i].bs_size);
+        bs_tile_pos = bs_tile_pos + ctx->tile[i].bs_size;
         ctx->fh.tile_size[i] = ctx->tile[i].bs_size - OAPV_TILE_SIZE_LEN;
     }
+    BSW_MOVE_CUR(bs, bs_tile_pos); // move bs to at the end of tiles
 
     /* rewrite frame header */
     if(ctx->fh.tile_size_present_in_fh_flag) {
         oapve_vlc_frame_header(&bs_fh, ctx, &ctx->fh);
-        /* de-init BSW */
-        oapv_bsw_sink(&bs_fh);
+        oapv_bsw_sink(&bs_fh); // make sure write bits to bs buffer
     }
     if(ctx->param->rc_type != 0) {
         oapve_rc_update_after_pic(ctx, cost_sum);
@@ -1293,7 +1293,7 @@ int oapve_encode(oapve_t eid, oapv_frms_t *ifrms, oapvm_t mid, oapv_bitb_t *bitb
     oapv_bs_t    bsw;
     oapve_ctx_t *ctx;
     oapv_frm_t  *frm;
-    oapv_bs_t   *bs, bs_pbu_beg;
+    oapv_bs_t   *bs;
     int          i, ret;
     u8          *bs_pos_pbu_beg, *bs_pos_au_beg;
 
@@ -1320,10 +1320,8 @@ int oapve_encode(oapve_t eid, oapv_frms_t *ifrms, oapvm_t mid, oapv_bitb_t *bitb
 
         // write headers
         bs_pos_pbu_beg = oapv_bsw_sink(bs);            /* store pbu pos to calculate size */
-        oapv_mcpy(&bs_pbu_beg, bs, sizeof(oapv_bs_t)); /* store pbu pos of ai to re-write */
-
         DUMP_SAVE(0);
-        oapve_vlc_pbu_size(bs, 0);
+        oapv_bsw_write(bs, 0, 32); /* skip pbu_size syntax (later re-write) */
         oapve_vlc_pbu_header(bs, frm->pbu_type, frm->group_id);
         // encode a frame
         ret = enc_frame(ctx, bs);
@@ -1333,7 +1331,8 @@ int oapve_encode(oapve_t eid, oapv_frms_t *ifrms, oapvm_t mid, oapv_bitb_t *bitb
         int pbu_size = ((u8 *)oapv_bsw_sink(bs)) - bs_pos_pbu_beg - 4;
         DUMP_SAVE(1);
         DUMP_LOAD(0);
-        oapve_vlc_pbu_size(&bs_pbu_beg, pbu_size);
+        oapv_bsw_write_direct(bs_pos_pbu_beg, pbu_size, 32);
+        DUMP_HLS(pbu_size, pbu_size);
         DUMP_LOAD(1);
 
         stat->frm_size[i] = pbu_size + 4 /* PUB size length*/;
@@ -1362,10 +1361,8 @@ int oapve_encode(oapve_t eid, oapv_frms_t *ifrms, oapvm_t mid, oapv_bitb_t *bitb
         for(i = 0; i < num_md; i++) {
             int group_id = md_list->md_arr[i].group_id;
             bs_pos_pbu_beg = oapv_bsw_sink(bs);            /* store pbu pos to calculate size */
-            oapv_mcpy(&bs_pbu_beg, bs, sizeof(oapv_bs_t)); /* store pbu pos of ai to re-write */
             DUMP_SAVE(0);
-
-            oapve_vlc_pbu_size(bs, 0);
+            oapv_bsw_write(bs, 0, 32); /* skip pbu_size syntax (later re-write) */
             oapve_vlc_pbu_header(bs, OAPV_PBU_TYPE_METADATA, group_id);
             oapve_vlc_metadata(&md_list->md_arr[i], bs);
 
@@ -1373,7 +1370,8 @@ int oapve_encode(oapve_t eid, oapv_frms_t *ifrms, oapvm_t mid, oapv_bitb_t *bitb
             int pbu_size = ((u8 *)oapv_bsw_sink(bs)) - bs_pos_pbu_beg - 4;
             DUMP_SAVE(1);
             DUMP_LOAD(0);
-            oapve_vlc_pbu_size(&bs_pbu_beg, pbu_size);
+            oapv_bsw_write_direct(bs_pos_pbu_beg, pbu_size, 32);
+            DUMP_HLS(pbu_size, pbu_size);
             DUMP_LOAD(1);
         }
     }
@@ -1554,6 +1552,10 @@ static int dec_set_tile_info(oapvd_tile_t* tile, int w_pel, int h_pel, int tile_
 
 static int dec_frm_prepare(oapvd_ctx_t *ctx, oapv_imgb_t *imgb)
 {
+    if (imgb->w[0] < ctx->fh.fi.frame_width || imgb->h[0] < ctx->fh.fi.frame_height) {
+        return OAPV_ERR_INVALID_ARGUMENT;
+    }
+
     ctx->imgb = imgb;
     imgb_addref(ctx->imgb); // increase reference count
 
@@ -1604,12 +1606,10 @@ static int dec_frm_prepare(oapvd_ctx_t *ctx, oapv_imgb_t *imgb)
     return OAPV_OK;
 }
 
-static int dec_frm_finish(oapvd_ctx_t *ctx)
+static void dec_frm_finish(oapvd_ctx_t *ctx)
 {
-    oapv_mset(&ctx->bs, 0, sizeof(oapv_bs_t)); // clean data
     imgb_release(ctx->imgb);                   // decrease reference cnout
     ctx->imgb = NULL;
-    return OAPV_OK;
 }
 
 static int dec_tile_comp(oapvd_tile_t *tile, oapvd_ctx_t *ctx, oapvd_core_t *core, oapv_bs_t *bs, int c, int s_dst, void *dst)
@@ -1641,7 +1641,7 @@ static int dec_tile_comp(oapvd_tile_t *tile, oapvd_ctx_t *ctx, oapvd_core_t *cor
                     // parse AC coefficient
                     ret = oapvd_vlc_ac_coef(bs, core->coef, &core->kparam_ac[c]);
                     oapv_assert_rv(OAPV_SUCCEEDED(ret), ret);
-                    DUMP_COEF(core->coef, OAPV_BLK_D, blk_x, blk_y, c);
+                    DUMP_COEF(core->dc_diff, core->coef + 1, OAPV_BLK_D - 1, blk_x, blk_y, c);
 
                     // decode a block
                     ret = dec_block(ctx, core, OAPV_LOG2_BLK_W, OAPV_LOG2_BLK_H, c);
@@ -1669,13 +1669,13 @@ static int dec_tile(oapvd_core_t *core, oapvd_tile_t *tile)
     oapvd_ctx_t *ctx = core->ctx;
     oapv_bs_t    bs; // bs for 'tile()' syntax
 
-    oapv_bsr_init(&bs, tile->bs_beg + OAPV_TILE_SIZE_LEN, tile->data_size, NULL);
-    ret = oapvd_vlc_tile_header(&bs, ctx, &tile->th);
+    oapv_bsr_init(&bs, tile->bs_beg + OAPV_TILE_SIZE_LEN, tile->tile_size, NULL);
+    ret = oapvd_vlc_tile_header(&bs, ctx->num_comp, &tile->th, tile->tile_size);
     oapv_assert_rv(OAPV_SUCCEEDED(ret), ret);
 
     for(c = 0; c < ctx->num_comp; c++) {
         core->qp[c] = tile->th.tile_qp[c];
-        int dq_scale = oapv_tbl_dq_scale[core->qp[c] % 6];
+        u8 dq_scale = oapv_tbl_dq_scale[core->qp[c] % 6];
         core->dq_shift[c] = ctx->bit_depth - 2 - (core->qp[c] / 6);
 
         core->kparam_dc[c] = OAPV_KPARAM_DC_MAX;
@@ -1722,7 +1722,7 @@ static int dec_tile(oapvd_core_t *core, oapvd_tile_t *tile)
 static int dec_thread_tile(void *arg)
 {
     oapv_bs_t     bs;
-    int           i, ret, run, tile_idx = 0, thread_ret = OAPV_OK;
+    int           i, ret, run, tidx = 0, thread_ret = OAPV_OK;
 
     oapvd_core_t *core = (oapvd_core_t *)arg;
     oapvd_ctx_t  *ctx = core->ctx;
@@ -1734,7 +1734,7 @@ static int dec_thread_tile(void *arg)
         for(i = 0; i < ctx->num_tiles; i++) {
             if(tile[i].stat == DEC_TILE_STAT_NOT_DECODED) {
                 tile[i].stat = DEC_TILE_STAT_ON_DECODING;
-                tile_idx = i;
+                tidx = i;
                 break;
             }
         }
@@ -1747,47 +1747,49 @@ static int dec_thread_tile(void *arg)
         run = 1;
         while(run) {
             oapv_tpool_enter_cs(ctx->sync_obj);
-            if(tile[tile_idx].bs_beg != NULL) {
+            if(tile[tidx].bs_beg != NULL) {
                 run = 0;
             }
             oapv_tpool_leave_cs(ctx->sync_obj);
         }
         /* read tile size */
-        oapv_bsr_init(&bs, tile[tile_idx].bs_beg, OAPV_TILE_SIZE_LEN, NULL);
-        ret = oapvd_vlc_tile_size(&bs, &tile[tile_idx].data_size);
+        oapv_bsr_init(&bs, tile[tidx].bs_beg, OAPV_TILE_SIZE_LEN, NULL);
+        ret = oapvd_vlc_tile_size(&bs, &tile[tidx].tile_size);
         oapv_assert_g(OAPV_SUCCEEDED(ret), ERR);
-        oapv_assert_g(tile[tile_idx].bs_beg + OAPV_TILE_SIZE_LEN + (tile[tile_idx].data_size - 1) <= ctx->bs.end, ERR);
+
+        /* check the tile size is smaller than input bitstream size */
+        oapv_assert_gv(tile[tidx].bs_beg + tile[tidx].tile_size + OAPV_TILE_SIZE_LEN <= ctx->bs.end, ret, OAPV_ERR_MALFORMED_BITSTREAM, ERR);
 
         oapv_tpool_enter_cs(ctx->sync_obj);
-        if(tile_idx + 1 < ctx->num_tiles) {
-            tile[tile_idx + 1].bs_beg = tile[tile_idx].bs_beg + OAPV_TILE_SIZE_LEN + tile[tile_idx].data_size;
+        if(tidx + 1 < ctx->num_tiles) {
+            tile[tidx + 1].bs_beg = tile[tidx].bs_beg + OAPV_TILE_SIZE_LEN + tile[tidx].tile_size;
         }
         else {
-            ctx->tile_end = tile[tile_idx].bs_beg + OAPV_TILE_SIZE_LEN + tile[tile_idx].data_size;
+            ctx->tile_end = tile[tidx].bs_beg + OAPV_TILE_SIZE_LEN + tile[tidx].tile_size;
         }
         oapv_tpool_leave_cs(ctx->sync_obj);
 
-        ret = dec_tile(core, &tile[tile_idx]);
+        ret = dec_tile(core, &tile[tidx]);
 
         oapv_tpool_enter_cs(ctx->sync_obj);
         if (OAPV_SUCCEEDED(ret)) {
-            tile[tile_idx].stat = DEC_TILE_STAT_DECODED;
+            tile[tidx].stat = DEC_TILE_STAT_DECODED;
         }
         else {
-            tile[tile_idx].stat = ret;
+            tile[tidx].stat = ret;
             thread_ret = ret;
         }
-        tile[tile_idx].stat = OAPV_SUCCEEDED(ret) ? DEC_TILE_STAT_DECODED : ret;
+        tile[tidx].stat = OAPV_SUCCEEDED(ret) ? DEC_TILE_STAT_DECODED : ret;
         oapv_tpool_leave_cs(ctx->sync_obj);
     }
     return thread_ret;
 
 ERR:
     oapv_tpool_enter_cs(ctx->sync_obj);
-    tile[tile_idx].stat = DEC_TILE_STAT_SIZE_ERROR;
-    if (tile_idx + 1 < ctx->num_tiles)
+    tile[tidx].stat = DEC_TILE_STAT_SIZE_ERROR;
+    if (tidx + 1 < ctx->num_tiles)
     {
-        tile[tile_idx + 1].bs_beg = tile[tile_idx].bs_beg;
+        tile[tidx + 1].bs_beg = tile[tidx].bs_beg;
     }
     oapv_tpool_leave_cs(ctx->sync_obj);
     return OAPV_ERR_MALFORMED_BITSTREAM;
@@ -1953,10 +1955,11 @@ int oapvd_decode(oapvd_t did, oapv_bitb_t *bitb, oapv_frms_t *ofrms, oapvm_t mid
     int          ret = OAPV_OK;
     u32          pbu_size;
     u32          cur_read_size = 0;
-    int          frame_cnt = 0;
+    int          nfrms = 0;
 
     ctx = dec_id_to_ctx(did);
     oapv_assert_rv(ctx, OAPV_ERR_INVALID_ARGUMENT);
+    oapv_mset(stat, 0, sizeof(oapvd_stat_t));
 
     // read signature ('aPv1')
     oapv_assert_rv(bitb->ssize > 4, OAPV_ERR_MALFORMED_BITSTREAM);
@@ -1987,15 +1990,15 @@ int oapvd_decode(oapvd_t did, oapv_bitb_t *bitb, oapv_frms_t *ofrms, oapvm_t mid
            pbuh.pbu_type == OAPV_PBU_TYPE_DEPTH_FRAME ||
            pbuh.pbu_type == OAPV_PBU_TYPE_ALPHA_FRAME) {
 
-            oapv_assert_gv(frame_cnt < OAPV_MAX_NUM_FRAMES, ret, OAPV_ERR_REACHED_MAX, ERR);
+            oapv_assert_gv(nfrms < OAPV_MAX_NUM_FRAMES, ret, OAPV_ERR_REACHED_MAX, ERR);
 
             ret = oapvd_vlc_frame_header(bs, &ctx->fh);
             oapv_assert_g(OAPV_SUCCEEDED(ret), ERR);
 
-            ret = dec_frm_prepare(ctx, ofrms->frm[frame_cnt].imgb);
+            ret = dec_frm_prepare(ctx, ofrms->frm[nfrms].imgb);
             oapv_assert_g(OAPV_SUCCEEDED(ret), ERR);
 
-            int           res;
+            int           thread_ret;
             oapv_tpool_t *tpool = ctx->tpool;
             int           parallel_task = 1;
             int           tidx = 0;
@@ -2009,44 +2012,52 @@ int oapvd_decode(oapvd_t did, oapv_bitb_t *bitb, oapv_frms_t *ofrms, oapvm_t mid
             }
             ret = dec_thread_tile((void *)ctx->core[tidx]);
             for(tidx = 0; tidx < parallel_task - 1; tidx++) {
-                tpool->join(ctx->thread_id[tidx], &res);
-                if(OAPV_FAILED(res)) {
-                    ret = res;
+                tpool->join(ctx->thread_id[tidx], &thread_ret);
+                if(OAPV_FAILED(thread_ret)) {
+                    ret = thread_ret;
                 }
             }
             /****************************************************/
 
             /* READ FILLER HERE !!! */
 
-            oapv_bsr_move(&ctx->bs, ctx->tile_end);
-            stat->read += BSR_GET_READ_BYTE(&ctx->bs);
-
-            fh_to_finfo(&ctx->fh, pbuh.pbu_type, pbuh.group_id, &stat->aui.frm_info[frame_cnt]);
-            if(ret == OAPV_OK && ctx->use_frm_hash) {
+            if(OAPV_SUCCEEDED(ret) && ctx->use_frm_hash) {
                 oapv_imgb_set_md5(ctx->imgb);
             }
-            ret = dec_frm_finish(ctx); // FIX-ME
+            else {
+                oapv_imgb_clr_md5(ctx->imgb);
+            }
+            // following function should be called even error cases,
+            // because input imgb's ref count needs to decreased.
+            // after this function, ctx->imgb cannot be accessed.
+            dec_frm_finish(ctx);
+
+            // check thread's return value
             oapv_assert_g(OAPV_SUCCEEDED(ret), ERR);
 
-            ofrms->frm[frame_cnt].pbu_type = pbuh.pbu_type;
-            ofrms->frm[frame_cnt].group_id = pbuh.group_id;
-            stat->frm_size[frame_cnt] = pbu_size + 4 /* byte size of 'pbu_size' syntax */;
-            frame_cnt++;
+            fh_to_finfo(&ctx->fh, pbuh.pbu_type, pbuh.group_id, &stat->aui.frm_info[nfrms]);
+
+            ofrms->frm[nfrms].pbu_type = pbuh.pbu_type;
+            ofrms->frm[nfrms].group_id = pbuh.group_id;
+            stat->frm_size[nfrms] = pbu_size + 4 /* byte size of 'pbu_size' syntax */;
+            nfrms++;
+
+            // go to the end of frame data for next PDU
+            oapv_bsr_move(bs, ctx->tile_end);
         }
         else if(pbuh.pbu_type == OAPV_PBU_TYPE_METADATA) {
             ret = oapvd_vlc_metadata(bs, pbu_size, mid, pbuh.group_id);
             oapv_assert_g(OAPV_SUCCEEDED(ret), ERR);
-
-            stat->read += BSR_GET_READ_BYTE(&ctx->bs);
         }
         else if(pbuh.pbu_type == OAPV_PBU_TYPE_FILLER) {
             ret = oapvd_vlc_filler(bs, (pbu_size - 4));
             oapv_assert_g(OAPV_SUCCEEDED(ret), ERR);
         }
         cur_read_size += pbu_size + 4 /* byte size of 'pbu_size' syntax */;
+        stat->read += BSR_GET_READ_BYTE(bs);
     } while(cur_read_size < bitb->ssize);
-    stat->aui.num_frms = frame_cnt;
-    oapv_assert_gv(ofrms->num_frms == frame_cnt, ret, OAPV_ERR_MALFORMED_BITSTREAM, ERR);
+    stat->aui.num_frms = nfrms;
+    oapv_assert_gv(ofrms->num_frms == nfrms, ret, OAPV_ERR_MALFORMED_BITSTREAM, ERR);
     return ret;
 
 ERR:

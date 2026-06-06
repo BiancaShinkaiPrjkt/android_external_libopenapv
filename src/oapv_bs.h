@@ -38,7 +38,7 @@ typedef struct oapv_bs oapv_bs_t;
 typedef int (*oapv_bs_fn_flush_t)(oapv_bs_t *bs, int byte);
 
 struct oapv_bs {
-    u32                code;     // intermediate code buffer
+    u64                code;     // intermediate code buffer
     int                leftbits; // left bits count in code
     u8                *cur;      // address of current bitstream position
     u8                *end;      // address of bitstream end
@@ -53,6 +53,12 @@ struct oapv_bs {
 // start of encoder code
 #if ENABLE_ENCODER
 ///////////////////////////////////////////////////////////////////////////////
+
+/* move current write position to a specific bitstream address */
+#define BSW_MOVE_CUR(bs, addr) \
+    (bs)->cur = addr; \
+    (bs)->code = 0; \
+    (bs)->leftbits = 64;
 
 static inline bool bsw_is_align8(oapv_bs_t *bs)
 {
@@ -94,7 +100,8 @@ should set zero in that case. */
 #endif
 #else
 #define BSR_SKIP_CODE(bs, size) \
-    oapv_assert((bs)->leftbits >= (size) && (size) <= 32); \
+    /* 64bit is missing here to avoid the arithmetic left shift */ \
+    oapv_assert((bs)->leftbits >= (size) && (size) < 64); \
     (bs)->code <<= (size); (bs)->leftbits -= (size);
 #endif
 
@@ -128,11 +135,8 @@ should set zero in that case. */
     (bs)->leftbits = 0;
 
 void oapv_bsr_init(oapv_bs_t *bs, u8 *buf, u32 size, oapv_bs_fn_flush_t fn_flush);
-int oapv_bsr_clz_in_code(u32 code);
-int oapv_bsr_clz(oapv_bs_t *bs);
 void oapv_bsr_align8(oapv_bs_t *bs);
 void oapv_bsr_skip(oapv_bs_t *bs, int size);
-u32 oapv_bsr_peek(oapv_bs_t *bs, int size);
 void *oapv_bsr_sink(oapv_bs_t *bs);
 void oapv_bsr_move(oapv_bs_t *bs, u8 *pos);
 u32 oapv_bsr_read(oapv_bs_t *bs, int size);

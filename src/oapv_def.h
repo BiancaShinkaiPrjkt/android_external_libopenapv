@@ -125,7 +125,7 @@ struct oapv_fh {
     int       full_range_flag;                /* u( 1) */
     int       use_q_matrix;                   /* u( 1) */
     /* (start) quantization_matrix  */
-    int       q_matrix[N_C][OAPV_BLK_H][OAPV_BLK_W]; /* u( 8) */
+    u8        q_matrix[N_C][OAPV_BLK_H][OAPV_BLK_W]; /* u( 8) */
     /* ( end ) quantization_matrix  */
     /* (start) tile_info */
     int       tile_width_in_mbs;            /* u(20) */
@@ -341,7 +341,7 @@ struct oapvd_tile {
     int          y;         /* y (row) position in a frame in unit of pixel */
     int          w;         /* tile width in unit of pixel */
     int          h;         /* tile height in unit of pixel */
-    u32          data_size; /* tile size including tile_size syntax */
+    u32          tile_size; /* tile data size (byte size of tile(tileIdx) syntax) */
 
     u8          *bs_beg; /* start position of tile in input bistream */
     u8          *bs_end; /* end position of tile() in input bistream */
